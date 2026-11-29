@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3LDK平屋・25坪 完成版3Dビューア</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #eef1f5; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #2b2927; }
+  #canvas-wrap { width: 100%; height: 100%; position: relative; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  /* Header badge */
+  #header-ui {
+    position: fixed; top: 14px; left: 14px; z-index: 20;
+    background: rgba(255, 253, 249, 0.9); backdrop-filter: blur(10px);
+    padding: 10px 16px; border-radius: 14px; border: 1px solid rgba(160,145,130,0.22);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+    max-width: calc(100vw - 28px);
+  }
+  #header-ui h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.03em; color: #2c2825; }
+  #header-ui p { font-size: 11px; color: #756b62; margin-top: 2px; }
+
+  /* Right top controls */
+  #tool-ui {
+    position: fixed; top: 14px; right: 14px; z-index: 20;
+    display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  @media (max-width: 720px) {
+    #tool-ui { top: 76px; right: 14px; }
+  }
+  .tool-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .pill-btn {
+    border: 1px solid rgba(130,118,105,0.24); background: rgba(255,253,249,0.92);
+    backdrop-filter: blur(10px); color: #36312d; font-size: 12px; font-weight: 600;
+    padding: 7px 12px; border-radius: 999px; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.07); transition: all 0.2s ease;
+  }
+  .pill-btn:hover { background: #fff; transform: translateY(-1px); }
+  .pill-btn.active { background: #3b3530; color: #fff; border-color: #3b3530; }
+  .pill-btn.insta { background: linear-gradient(135deg, #c97a63, #a66253); color: #fff; border: none; }
+
+  /* Sun slider box */
+  #sun-box {
+    background: rgba(255,253,249,0.92); backdrop-filter: blur(10px);
+    padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(130,118,105,0.22);
+    display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; color: #524a43;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.07);
+  }
+  #sun-slider { width: 92px; accent-color: #b87c52; cursor: pointer; }
+
+  /* Bottom camera presets */
+  #cam-ui {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20;
+    display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; max-width: calc(100vw - 24px);
+    padding: 8px 10px; border-radius: 999px;
+    background: rgba(255, 253, 249, 0.92); backdrop-filter: blur(12px);
+    border: 1px solid rgba(130,118,105,0.22); box-shadow: 0 10px 28px rgba(0,0,0,0.12);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  #cam-ui::-webkit-scrollbar { display: none; }
+  .cam-btn {
+    white-space: nowrap; border: none; background: transparent; color: #4a433d;
+    font-size: 12px; font-weight: 600; padding: 7px 13px; border-radius: 999px; cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .cam-btn:hover { background: rgba(180,165,150,0.16); }
+  .cam-btn.active { background: #3b3530; color: #fff; }
+
+  /* Hide UI in Instagram Recording Mode */
+  body.insta-mode #header-ui,
+  body.insta-mode #tool-ui,
+  body.insta-mode #cam-ui,
+  body.insta-mode #hint-text { opacity: 0; pointer-events: none; transform: translateY(10px); }
+
+  #exit-insta {
+    position: fixed; top: 14px; right: 14px; z-index: 30;
+    display: none; border: none; border-radius: 999px;
+    background: rgba(40,36,32,0.55); color: #fff; font-size: 11px; font-weight: 600;
+    padding: 7px 14px; cursor: pointer; backdrop-filter: blur(6px);
+  }
+  body.insta-mode #exit-insta { display: block; }
+
+  /* Room Labels */
+  #labels-layer { position: fixed; inset: 0; pointer-events: none; z-index: 10; overflow: hidden; }
+  .room-label {
+    position: absolute; transform: translate(-50%, -50%);
+    background: rgba(255, 253, 249, 0.88); color: #2f2a26;
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+    border: 1px solid rgba(120,108,97,0.3); box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    white-space: nowrap; transition: opacity 0.2s;
+  }
+
+  #hint-text {
+    position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 15;
+    font-size: 11px; color: rgba(60,54,48,0.72); background: rgba(255,253,249,0.72);
+    padding: 4px 12px; border-radius: 999px; pointer-events: none; white-space: nowrap;
+    transition: opacity 0.35s ease;
+  }
+</style>
+</head>
+<body>
+<div id="canvas-wrap"></div>
+<div id="labels-layer"></div>
+
+<div id="header-ui">
+  <h1>3LDK平屋・25坪 完成版3Dビューア</h1>
+  <p>左寄せキッチン・キジトラキャットウォーク・北収納＆冷蔵庫・南面太陽光</p>
+</div>
+
+<div id="tool-ui">
+  <div class="tool-row">
+    <button class="pill-btn active" id="btn-roof">屋根 ON</button>
+    <button class="pill-btn" id="btn-labels">部屋名 OFF</button>
+    <button class="pill-btn insta" id="btn-insta">📸 インスタ撮影モード</button>
+  </div>
+  <div id="sun-box">
+    <span>☀️ 日当たり</span>
+    <input type="range" id="sun-slider" min="7" max="17" step="0.2" value="13.5">
+    <span id="sun-time">13:30</span>
+  </div>
+</div>
+
+<div id="hint-text">ドラッグで回転 ／ スクロール・ピンチで拡大縮小 ／ 右ドラッグで移動</div>
+
+<div id="cam-ui">
+  <button class="cam-btn active" data-view="exterior">外観（南西角）</button>
+  <button class="cam-btn" data-view="bird">鳥瞰（全体）</button>
+  <button class="cam-btn" data-view="top2d">2D真上</button>
+  <button class="cam-btn" data-view="kitchen">キッチン目線</button>
+  <button class="cam-btn" data-view="catwalk">キャットウォーク</button>
+  <button class="cam-btn" data-view="pantry">納戸・猫・冷蔵庫</button>
+  <button class="cam-btn" data-view="eastrooms">PC＆カーテン収納</button>
+</div>
+
+<button id="exit-insta">撮影モード終了</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function() {
+  // === 1. Scene, Camera, Renderer ===
+  const wrap = document.getElementById('canvas-wrap');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf2f0ec);
+
+  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.08, 120);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  wrap.appendChild(renderer.domElement);
+
+  // === 2. Procedural Textures ===
+  function makePlankTexture(baseHex, grainHex, repeatX, repeatY) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 512, 512);
+    const rows = 8; const rh = 512 / rows;
+    for (let r = 0; r < rows; r++) {
+      ctx.fillStyle = r % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.035)';
+      ctx.fillRect(0, r * rh, 512, rh);
+      ctx.strokeStyle = grainHex; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(0, r * rh); ctx.lineTo(512, r * rh); ctx.stroke();
+      for (let i = 0; i < 18; i++) {
+        ctx.strokeStyle = 'rgba(50,40,32,0.05)'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        const y = r * rh + ((i * 37) % rh);
+        ctx.moveTo(0, y); ctx.lineTo(512, y + ((i % 3) - 1)); ctx.stroke();
+      }
+      const joint = ((r * 173 + 90) % 440) + 36;
+      ctx.strokeStyle = grainHex; ctx.beginPath(); ctx.moveTo(joint, r * rh); ctx.lineTo(joint, (r + 1) * rh); ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeSidingTexture() {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#e7e2d8'; ctx.fillRect(0, 0, 512, 512);
+    for (let y = 0; y < 512; y += 32) {
+      ctx.fillStyle = 'rgba(0,0,0,0.05)'; ctx.fillRect(0, y, 512, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(0, y + 2, 512, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 2);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeSolarTexture() {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#19222d'; ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = '#3b4a5e'; ctx.lineWidth = 3;
+    for (let x = 0; x <= 512; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke(); }
+    for (let y = 0; y <= 512; y += 128) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(180,210,245,0.16)'; ctx.lineWidth = 1;
+    for (let x = 16; x < 512; x += 16) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke(); }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1.5);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeTileTexture(base, line) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = base; ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = line; ctx.lineWidth = 2;
+    for (let i = 0; i <= 256; i += 64) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 3);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  // Materials
+  const M = {
+    siding: new THREE.MeshStandardMaterial({ map: makeSidingTexture(), roughness: 0.82 }),
+    wallIn: new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.9 }),
+    floorGreige: new THREE.MeshStandardMaterial({ map: makePlankTexture('#7e7266', 'rgba(42,35,30,0.28)', 6, 5), roughness: 0.72 }),
+    floorOak: new THREE.MeshStandardMaterial({ map: makePlankTexture('#c8a77e', 'rgba(90,65,40,0.22)', 4, 4), roughness: 0.72 }),
+    tileEntry: new THREE.MeshStandardMaterial({ map: makeTileTexture('#8b8e91', '#6e7175'), roughness: 0.85 }),
+    tileBath: new THREE.MeshStandardMaterial({ map: makeTileTexture('#dce7ec', '#b7c7cf'), roughness: 0.55 }),
+    concrete: new THREE.MeshStandardMaterial({ color: 0xc2c0ba, roughness: 0.92 }),
+    gravel: new THREE.MeshStandardMaterial({ color: 0xd9d6cf, roughness: 1.0 }),
+    woodLight: new THREE.MeshStandardMaterial({ color: 0xd5b184, roughness: 0.65 }),
+    woodDoor: new THREE.MeshStandardMaterial({ color: 0xc29362, roughness: 0.62 }),
+    woodWalnut: new THREE.MeshStandardMaterial({ color: 0x6b4e38, roughness: 0.6 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x2d3238, roughness: 0.68, metalness: 0.15 }),
+    soffit: new THREE.MeshStandardMaterial({ color: 0xc79c6d, roughness: 0.75 }),
+    solar: new THREE.MeshStandardMaterial({ map: makeSolarTexture(), roughness: 0.25, metalness: 0.45 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0xd8eef8, transparent: true, opacity: 0.34, roughness: 0.1, metalness: 0.1 }),
+    sash: new THREE.MeshStandardMaterial({ color: 0x474542, roughness: 0.5, metalness: 0.3 }),
+    whiteGloss: new THREE.MeshStandardMaterial({ color: 0xfafaf8, roughness: 0.28, metalness: 0.05 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0xd4d8dc, roughness: 0.25, metalness: 0.82 }),
+    fridge: new THREE.MeshStandardMaterial({ color: 0xbcc1c7, roughness: 0.35, metalness: 0.45 }),
+    sofa: new THREE.MeshStandardMaterial({ color: 0xb7ab9c, roughness: 0.92 }),
+    rug: new THREE.MeshStandardMaterial({ color: 0xd8d0c4, roughness: 0.98 }),
+    curtain: new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.9, side: THREE.DoubleSide }),
+    sheer: new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, roughness: 0.9, side: THREE.DoubleSide }),
+    bedding: new THREE.MeshStandardMaterial({ color: 0xe8e0d5, roughness: 0.9 }),
+    blanket: new THREE.MeshStandardMaterial({ color: 0xc2b29f, roughness: 0.9 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x232528, roughness: 0.4 }),
+    tabby: new THREE.MeshStandardMaterial({ color: 0x8d6e4c, roughness: 0.9 }),
+    tabbyStripe: new THREE.MeshStandardMaterial({ color: 0x3a2c1e, roughness: 0.92 }),
+    tabbyBelly: new THREE.MeshStandardMaterial({ color: 0xdfd3c0, roughness: 0.9 })
+  };
+
+  // === 3. Lighting ===
+  const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0xc9c2b8, 0.78);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfff6e8, 1.05);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 1;
+  sunLight.shadow.camera.far = 45;
+  const d = 14;
+  sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+  sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+
+  const fillLight = new THREE.DirectionalLight(0xeef5ff, 0.35);
+  fillLight.position.set(-10, 8, -10);
+  scene.add(fillLight);
+
+  // === 4. Coordinate System (910mm Module, Center House at Origin) ===
+  const W_TOT = 12.285, D_TOT = 7.735, H_WALL = 2.50, FOUND_H = 0.42;
+  const house = new THREE.Group();
+  house.position.set(-W_TOT / 2, FOUND_H, -D_TOT / 2);
+  scene.add(house);
+
+  function addBox(parent, x0, x1, y0, y1, z0, z1, mat, cast = true, recv = true) {
+    const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0), depth = Math.abs(z1 - z0);
+    if (w < 0.001 || h < 0.001 || depth < 0.001) return null;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), mat);
+    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    mesh.castShadow = cast; mesh.receiveShadow = recv;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  function addWall(axis, fixedPos, start, end, thickness, mat, openings = [], height = H_WALL) {
+    const t2 = thickness / 2;
+    const sorted = [...openings].sort((a, b) => a.s - b.s);
+    let cursor = start;
+    const makeSeg = (a, b, y0, y1) => {
+      if (b - a < 0.005 || y1 - y0 < 0.005) return;
+      if (axis === 'x') addBox(house, a, b, y0, y1, fixedPos - t2, fixedPos + t2, mat);
+      else addBox(house, fixedPos - t2, fixedPos + t2, y0, y1, a, b, mat);
+    };
+    sorted.forEach(op => {
+      makeSeg(cursor, op.s, 0, height);
+      makeSeg(op.s, op.e, 0, op.y0);
+      makeSeg(op.s, op.e, op.y1, height);
+      if (op.type === 'window') {
+        const ft = 0.05;
+        if (axis === 'x') {
+          addBox(house, op.s, op.e, op.y0, op.y0 + ft, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, M.sash, false, false);
+          addBox(house, op.s, op.e, op.y1 - ft, op.y1, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, M.sash, false, false);
+          addBox(house, op.s, op.s + ft, op.y0, op.y1, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, M.sash, false, false);
+          addBox(house, op.e - ft, op.e, op.y0, op.y1, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, M.sash, false, false);
+          addBox(house, op.s + ft, op.e - ft, op.y0 + ft, op.y1 - ft, fixedPos - 0.015, fixedPos + 0.015, M.glass, false, false);
+          if (op.mullion) addBox(house, (op.s + op.e)/2 - 0.02, (op.s + op.e)/2 + 0.02, op.y0, op.y1, fixedPos - 0.025, fixedPos + 0.025, M.sash, false, false);
+        } else {
+          addBox(house, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, op.y0, op.y0 + ft, op.s, op.e, M.sash, false, false);
+          addBox(house, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, op.y1 - ft, op.y1, op.s, op.e, M.sash, false, false);
+          addBox(house, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, op.y0, op.y1, op.s, op.s + ft, M.sash, false, false);
+          addBox(house, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, op.y0, op.y1, op.e - ft, op.e, M.sash, false, false);
+          addBox(house, fixedPos - 0.015, fixedPos + 0.015, op.y0 + ft, op.y1 - ft, op.s + ft, op.e - ft, M.glass, false, false);
+          if (op.mullion) addBox(house, fixedPos - 0.025, fixedPos + 0.025, op.y0, op.y1, (op.s + op.e)/2 - 0.02, (op.s + op.e)/2 + 0.02, M.sash, false, false);
+        }
+      } else if (op.type === 'door') {
+        const dMat = op.mat || M.woodDoor;
+        const shift = op.openSlide || 0;
+        if (axis === 'x') {
+          addBox(house, op.s, op.s + 0.035, 0, op.y1, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, M.woodLight);
+          addBox(house, op.e - 0.035, op.e, 0, op.y1, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, M.woodLight);
+          addBox(house, op.s, op.e, op.y1 - 0.04, op.y1, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, M.woodLight);
+          if (!op.noPanel) addBox(house, op.s + 0.04 + shift, op.e - 0.04 + shift, 0.01, op.y1 - 0.04, fixedPos - 0.022, fixedPos + 0.022, dMat);
+        } else {
+          addBox(house, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, 0, op.y1, op.s, op.s + 0.035, M.woodLight);
+          addBox(house, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, 0, op.y1, op.e - 0.035, op.e, M.woodLight);
+          addBox(house, fixedPos - t2 - 0.01, fixedPos + t2 + 0.01, op.y1 - 0.04, op.y1, op.s, op.e, M.woodLight);
+          if (!op.noPanel) addBox(house, fixedPos - 0.022, fixedPos + 0.022, 0.01, op.y1 - 0.04, op.s + 0.04 + shift, op.e - 0.04 + shift, dMat);
+        }
+      }
+      cursor = op.e;
+    });
+    makeSeg(cursor, end, 0, height);
+  }
+
+  // === 5. Ground, Foundation & Floors ===
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshStandardMaterial({ color: 0xf2f0ec, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.01;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Gravel strip (NO west stairs)
+  addBox(house, -0.75, W_TOT + 0.75, -FOUND_H, -FOUND_H + 0.05, -0.75, D_TOT + 0.75, M.gravel, false, true);
+
+  // Concrete foundation
+  addBox(house, 0, 2.73, -FOUND_H, 0, 0.455, 7.735, M.concrete, true, true);
+  addBox(house, 2.73, 6.55, -FOUND_H, 0, 0.455, 6.825, M.concrete, true, true);
+  addBox(house, 6.55, 9.45, -FOUND_H, 0, 0.0, 6.825, M.concrete, true, true);
+  addBox(house, 9.45, 12.285, -FOUND_H, 0, 0.0, 7.735, M.concrete, true, true);
+  // South patio step
+  addBox(house, 3.25, 5.95, -FOUND_H, -0.18, 6.825, 7.55, M.concrete, true, true);
+  // North entrance tiled porch steps (strictly on NORTH side)
+  addBox(house, 0.25, 1.82, -FOUND_H, -0.08, -0.55, 0.455, M.tileEntry, true, true);
+
+  // Interior Floors
+  addBox(house, 2.73, 9.45, -0.02, 0.01, 2.05, 6.825, M.floorGreige, false, true);
+  addBox(house, 0.0, 2.73, -0.02, 0.01, 1.65, 2.73, M.floorGreige, false, true);
+  addBox(house, 0.0, 1.82, -0.05, -0.01, 0.455, 1.65, M.tileEntry, false, true);
+  addBox(house, 0.0, 2.73, -0.02, 0.01, 2.73, 7.735, M.floorGreige, false, true);
+  addBox(house, 1.82, 6.55, -0.02, 0.01, 0.455, 2.05, M.tileBath, false, true);
+  addBox(house, 6.55, 9.45, -0.02, 0.01, 0.0, 2.05, M.floorOak, false, true);
+  addBox(house, 9.45, 12.285, -0.02, 0.01, 0.0, 7.735, M.floorOak, false, true);
+
+  // === 6. Exterior Walls ===
+  const EXT = 0.14, INT = 0.11;
+
+  // WEST Exterior Wall: NO entrance door, NO stairs, ONLY 1 narrow vertical window AW-8
+  addWall('z', 0.0, 0.455, 7.735, EXT, M.siding, [
+    { type: 'window', s: 1.95, e: 2.38, y0: 1.05, y1: 2.15 }
+  ]);
+
+  // SOUTH Exterior Wall
+  addWall('x', 7.735, 0.0, 2.73, EXT, M.siding, [
+    { type: 'window', s: 0.65, e: 1.15, y0: 1.05, y1: 2.15 },
+    { type: 'window', s: 1.55, e: 2.05, y0: 1.05, y1: 2.15 }
+  ]);
+  addWall('z', 2.73, 6.825, 7.735, EXT, M.siding);
+  addWall('x', 6.825, 2.73, 9.45, EXT, M.siding, [
+    { type: 'window', s: 3.30, e: 5.90, y0: 0.05, y1: 2.22, mullion: true },
+    { type: 'window', s: 7.85, e: 8.32, y0: 1.25, y1: 2.15 }
+  ]);
+  addWall('z', 9.45, 6.825, 7.735, EXT, M.siding);
+  addWall('x', 7.735, 9.45, 12.285, EXT, M.siding, [
+    { type: 'window', s: 10.45, e: 11.45, y0: 1.15, y1: 2.15, mullion: true }
+  ]);
+
+  // EAST Exterior Wall
+  addWall('z', 12.285, 0.0, 7.735, EXT, M.siding, [
+    { type: 'window', s: 1.15, e: 2.35, y0: 1.05, y1: 2.15, mullion: true },
+    { type: 'window', s: 5.35, e: 6.55, y0: 1.05, y1: 2.15, mullion: true }
+  ]);
+
+  // NORTH Exterior Wall (Entrance door on North)
+  addWall('x', 0.455, 0.0, 6.55, EXT, M.siding, [
+    { type: 'door', s: 0.72, e: 1.62, y0: 0, y1: 2.25, mat: M.woodWalnut },
+    { type: 'window', s: 5.20, e: 6.00, y0: 1.45, y1: 2.15 }
+  ]);
+  addWall('z', 6.55, 0.0, 0.455, EXT, M.siding);
+  addWall('x', 0.0, 6.55, 12.285, EXT, M.siding, [
+    { type: 'window', s: 7.12, e: 7.82, y0: 1.55, y1: 2.15 },
+    { type: 'window', s: 10.30, e: 11.45, y0: 1.15, y1: 2.15, mullion: true }
+  ]);
+
+  // === 7. Interior Partition Walls ===
+  addWall('z', 1.82, 0.455, 2.05, INT, M.wallIn);
+  addWall('z', 2.85, 0.455, 2.05, INT, M.wallIn);
+  addWall('z', 4.65, 0.455, 2.05, INT, M.wallIn, [
+    { type: 'door', s: 1.15, e: 1.85, y0: 0, y1: 2.05, mat: M.whiteGloss }
+  ]);
+  addWall('z', 6.55, 0.455, 2.05, INT, M.wallIn);
+
+  addWall('x', 2.05, 1.82, 6.55, INT, M.wallIn, [
+    { type: 'door', s: 2.00, e: 2.75, y0: 0, y1: 2.12 },
+    { type: 'door', s: 5.25, e: 6.15, y0: 0, y1: 2.12 }
+  ]);
+
+  addWall('x', 2.73, 0.0, 2.73, INT, M.wallIn);
+  addWall('x', 4.55, 0.0, 2.73, INT, M.wallIn, [
+    { type: 'door', s: 1.70, e: 2.50, y0: 0, y1: 2.10, noPanel: true }
+  ]);
+  addWall('z', 2.73, 2.73, 6.825, INT, M.wallIn, [
+    { type: 'door', s: 5.82, e: 6.62, y0: 0, y1: 2.15, openSlide: -0.45 }
+  ]);
+
+  // North Pantry, Doorless Front Pockets & Refrigerator Alcove
+  addWall('z', 8.40, 0.0, 3.15, INT, M.wallIn);
+  addWall('z', 9.35, 0.0, 2.05, INT, M.wallIn, [
+    { type: 'door', s: 0.40, e: 1.80, y0: 0, y1: 2.12 }
+  ]);
+  addWall('x', 2.05, 6.55, 9.35, INT, M.wallIn, [
+    { type: 'door', s: 7.05, e: 7.90, y0: 0, y1: 2.12 }
+  ]);
+  addWall('z', 6.55, 2.05, 3.15, INT, M.wallIn);
+  addWall('x', 3.15, 6.55, 7.05, INT, M.wallIn);
+  addWall('x', 3.15, 7.90, 8.40, INT, M.wallIn);
+  addWall('z', 9.35, 2.05, 3.15, INT, M.wallIn);
+
+  // East Bedrooms & Kitchen East Wall
+  addWall('x', 3.85, 10.05, 12.285, INT, M.wallIn);
+  addWall('x', 3.15, 9.35, 10.05, INT, M.wallIn, [
+    { type: 'door', s: 9.40, e: 10.02, y0: 0, y1: 2.12, noPanel: true }
+  ]);
+  addWall('z', 10.05, 3.15, 3.85, INT, M.wallIn, [
+    { type: 'door', s: 3.18, e: 3.82, y0: 0, y1: 2.12 }
+  ]);
+  addWall('z', 9.45, 3.85, 6.825, INT, M.wallIn, [
+    { type: 'door', s: 3.92, e: 4.62, y0: 0, y1: 2.12 }
+  ]);
+  addWall('z', 10.12, 3.85, 4.65, INT, M.wallIn);
+
+  // === 8. Interior Furniture & Signature Details ===
+
+  // A. Living West Wall: Catwalk, 1 Brown Tabby Cat (キジトラ), Walnut Lowboard, AC
+  addBox(house, 2.79, 3.24, 0.04, 0.44, 4.35, 5.65, M.woodWalnut);
+  addBox(house, 3.245, 3.255, 0.06, 0.42, 4.78, 4.795, M.dark);
+  addBox(house, 3.245, 3.255, 0.06, 0.42, 5.21, 5.225, M.dark);
+  addBox(house, 2.78, 3.06, 1.56, 1.60, 3.55, 5.75, M.woodLight);
+  addBox(house, 2.78, 3.06, 1.98, 2.02, 4.00, 5.45, M.woodLight);
+  addBox(house, 2.78, 3.04, 0.48, 0.52, 2.90, 3.30, M.woodLight);
+  addBox(house, 2.78, 3.04, 0.88, 0.92, 3.32, 3.72, M.woodLight);
+  addBox(house, 2.78, 3.04, 1.25, 1.29, 2.92, 3.32, M.woodLight);
+
+  // 1 Brown Mackerel Tabby Cat lounging cleanly ALONG the lower catwalk shelf
+  function buildTabbyCat(x, y, z) {
+    const cat = new THREE.Group();
+    cat.position.set(x, y, z);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.14, 0.34), M.tabby);
+    body.position.set(0, 0.07, 0); body.castShadow = true; cat.add(body);
+    for (let i = -0.11; i <= 0.11; i += 0.055) {
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.09, 0.022), M.tabbyStripe);
+      st.position.set(0, 0.095, i); cat.add(st);
+    }
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.06), M.tabbyBelly);
+    chest.position.set(0.02, 0.06, -0.16); cat.add(chest);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), M.tabby);
+    head.position.set(0.03, 0.17, -0.14); head.rotation.y = 0.7; head.castShadow = true; cat.add(head);
+    const earGeo = new THREE.ConeGeometry(0.026, 0.055, 4);
+    const earL = new THREE.Mesh(earGeo, M.tabbyStripe); earL.position.set(0.01, 0.25, -0.18); cat.add(earL);
+    const earR = new THREE.Mesh(earGeo, M.tabbyStripe); earR.position.set(0.06, 0.25, -0.12); cat.add(earR);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.18), M.tabbyStripe);
+    tail.position.set(0.06, 0.025, 0.20); tail.rotation.y = 0.45; cat.add(tail);
+    house.add(cat);
+  }
+  buildTabbyCat(2.92, 1.60, 4.45);
+
+  // Air Conditioner above Bedroom 1 door
+  addBox(house, 2.79, 3.04, 2.20, 2.44, 5.82, 6.62, M.whiteGloss);
+  addBox(house, 3.042, 3.05, 2.23, 2.25, 5.88, 6.56, M.dark);
+
+  // Sheer Curtains on South LDK Patio Window
+  addBox(house, 3.25, 3.65, 0.05, 2.28, 6.68, 6.72, M.sheer, false, false);
+  addBox(house, 5.55, 5.95, 0.05, 2.28, 6.68, 6.72, M.sheer, false, false);
+
+  // B. Living Area (NO Dining Table)
+  addBox(house, 3.95, 6.10, 0.012, 0.024, 3.65, 5.85, M.rug, false, true);
+  addBox(house, 5.25, 6.08, 0.08, 0.40, 3.85, 5.75, M.sofa);
+  addBox(house, 5.85, 6.08, 0.40, 0.80, 3.85, 5.75, M.sofa);
+  addBox(house, 5.25, 6.08, 0.40, 0.62, 3.85, 4.02, M.sofa);
+  addBox(house, 5.25, 6.08, 0.40, 0.62, 5.58, 5.75, M.sofa);
+  addBox(house, 5.72, 5.92, 0.42, 0.83, 4.05, 4.78, M.sofa);
+  addBox(house, 5.72, 5.92, 0.42, 0.83, 4.82, 5.55, M.sofa);
+  addBox(house, 4.25, 4.90, 0.34, 0.38, 4.30, 5.30, M.woodLight);
+  addBox(house, 4.30, 4.35, 0.02, 0.34, 4.35, 4.40, M.woodLight);
+  addBox(house, 4.80, 4.85, 0.02, 0.34, 4.35, 4.40, M.woodLight);
+  addBox(house, 4.30, 4.35, 0.02, 0.34, 5.20, 5.25, M.woodLight);
+  addBox(house, 4.80, 4.85, 0.02, 0.34, 5.20, 5.25, M.woodLight);
+
+  // C. Left-Aligned Kitchen Peninsula (South Wall Attached)
+  addBox(house, 7.28, 8.10, 0.01, 0.85, 4.30, 6.75, M.whiteGloss);
+  addBox(house, 7.25, 8.12, 0.85, 0.89, 4.28, 6.75, M.whiteGloss);
+  addBox(house, 7.22, 7.36, 0.01, 1.03, 4.22, 6.75, M.wallIn);
+  addBox(house, 7.20, 7.40, 1.03, 1.07, 4.20, 6.75, M.woodLight);
+  addBox(house, 7.22, 8.14, 0.01, 1.03, 4.20, 4.32, M.wallIn);
+  addBox(house, 7.20, 8.16, 1.03, 1.07, 4.18, 4.34, M.woodLight);
+  addBox(house, 7.46, 7.98, 0.88, 0.905, 4.55, 5.32, M.steel);
+  addBox(house, 7.50, 7.94, 0.82, 0.895, 4.59, 5.28, new THREE.MeshStandardMaterial({ color: 0xaab0b6, roughness: 0.3, metalness: 0.75 }));
+  addBox(house, 7.42, 7.46, 0.89, 1.15, 4.92, 4.96, M.steel);
+  addBox(house, 7.44, 7.64, 1.12, 1.16, 4.92, 4.96, M.steel);
+  addBox(house, 7.45, 7.98, 0.89, 0.91, 5.95, 6.55, M.dark);
+  addBox(house, 7.36, 7.38, 1.07, 1.38, 5.88, 6.65, M.glass, false, false);
+  addBox(house, 8.90, 9.38, 0.01, 0.88, 4.45, 6.72, M.woodLight);
+  addBox(house, 8.88, 9.38, 0.88, 0.91, 4.45, 6.72, M.whiteGloss);
+  addBox(house, 9.00, 9.38, 1.65, 2.25, 4.45, 6.72, M.woodLight);
+
+  // D. North Pantry, Doorless Front Pockets, Cat Space & Recessed Refrigerator
+  for (let y = 0.45; y <= 1.95; y += 0.48) {
+    addBox(house, 6.62, 7.00, y, y + 0.035, 0.12, 1.96, M.woodLight);
+    addBox(house, 7.95, 8.33, y, y + 0.035, 0.12, 1.96, M.woodLight);
+  }
+  addBox(house, 6.98, 7.01, 0.01, 2.15, 0.12, 1.96, M.woodLight);
+  addBox(house, 7.94, 7.97, 0.01, 2.15, 0.12, 1.96, M.woodLight);
+
+  for (let y = 0.40; y <= 1.75; y += 0.45) {
+    addBox(house, 6.62, 7.02, y, y + 0.03, 2.12, 3.08, M.woodLight);
+    addBox(house, 7.93, 8.33, y, y + 0.03, 2.12, 3.08, M.woodLight);
+  }
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), M.woodLight);
+  dome.position.set(7.65, 0.01, 2.65); dome.castShadow = true; house.add(dome);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.04, 14), M.whiteGloss);
+  bowl.position.set(7.32, 0.03, 2.85); house.add(bowl);
+
+  // Refrigerator in recessed square alcove
+  addBox(house, 8.50, 9.25, 0.01, 1.84, 2.14, 2.95, M.fridge);
+  addBox(house, 8.50, 9.25, 1.04, 1.06, 2.95, 2.97, M.dark);
+  addBox(house, 8.86, 8.88, 1.06, 1.82, 2.95, 2.97, M.dark);
+
+  // E. Bedroom 2 (North-East): North Bed + South-Wall PC Space
+  addBox(house, 10.15, 12.05, 0.05, 0.42, 0.35, 1.48, M.bedding);
+  addBox(house, 10.15, 11.40, 0.42, 0.45, 0.35, 1.48, M.blanket);
+  addBox(house, 11.65, 11.98, 0.42, 0.50, 0.52, 1.30, M.whiteGloss);
+  addBox(house, 10.35, 11.95, 0.72, 0.76, 3.22, 3.78, M.woodLight);
+  addBox(house, 10.40, 10.45, 0.01, 0.72, 3.26, 3.74, M.woodLight);
+  addBox(house, 11.88, 11.93, 0.01, 0.72, 3.26, 3.74, M.woodLight);
+  addBox(house, 10.90, 11.48, 0.86, 1.22, 3.60, 3.64, M.dark);
+  addBox(house, 11.15, 11.23, 0.76, 0.88, 3.62, 3.68, M.dark);
+  addBox(house, 11.00, 11.38, 0.76, 0.78, 3.38, 3.50, M.dark);
+  addBox(house, 10.95, 11.42, 0.42, 0.47, 2.65, 3.08, M.sofa);
+  addBox(house, 10.95, 11.42, 0.47, 0.88, 2.65, 2.72, M.sofa);
+  addBox(house, 11.15, 11.22, 0.02, 0.42, 2.83, 2.90, M.dark);
+
+  // F. Bedroom 3 (South-East): Beige Curtain Closet + Bed
+  addBox(house, 10.18, 12.18, 1.85, 1.89, 3.92, 4.55, M.woodLight);
+  addBox(house, 10.18, 12.18, 1.72, 1.75, 4.22, 4.25, M.steel);
+  for (let cx = 10.55; cx <= 11.75; cx += 0.14) {
+    addBox(house, cx, cx + 0.07, 1.05, 1.70, 4.02, 4.44, cx % 0.28 < 0.14 ? M.sofa : M.wallIn);
+  }
+  for (let i = 0; i < 6; i++) {
+    addBox(house, 10.18 + i * 0.11, 10.27 + i * 0.11, 0.04, 2.25, 4.56 + (i % 2) * 0.03, 4.62 + (i % 2) * 0.03, M.curtain);
+    addBox(house, 12.12 - i * 0.11, 12.21 - i * 0.11, 0.04, 2.25, 4.56 + (i % 2) * 0.03, 4.62 + (i % 2) * 0.03, M.curtain);
+  }
+  addBox(house, 11.12, 12.12, 0.05, 0.42, 5.45, 7.45, M.bedding);
+  addBox(house, 11.12, 12.12, 0.42, 0.45, 6.05, 7.45, M.blanket);
+  addBox(house, 11.30, 11.94, 0.42, 0.50, 5.55, 5.88, M.whiteGloss);
+
+  // G. Bedroom 1, WIC, Bath, Toilet, Washroom, Entrance
+  addBox(house, 0.28, 2.15, 0.05, 0.44, 5.40, 6.95, M.bedding);
+  addBox(house, 0.85, 2.15, 0.44, 0.47, 5.40, 6.95, M.blanket);
+  addBox(house, 0.36, 0.72, 0.44, 0.52, 5.58, 6.76, M.whiteGloss);
+  addBox(house, 0.12, 2.60, 1.75, 1.80, 2.82, 3.30, M.woodLight);
+  addBox(house, 0.12, 0.58, 1.75, 1.80, 3.30, 4.45, M.woodLight);
+  addBox(house, 0.10, 0.50, 0.0, 1.25, 0.58, 1.60, M.woodDoor);
+  addBox(house, 2.15, 2.55, 0.01, 0.42, 0.62, 1.20, M.whiteGloss);
+  addBox(house, 2.12, 2.58, 0.42, 0.85, 0.56, 0.78, M.whiteGloss);
+  addBox(house, 3.65, 4.55, 0.01, 0.54, 0.55, 1.85, M.whiteGloss);
+  addBox(house, 3.76, 4.44, 0.45, 0.56, 0.68, 1.72, new THREE.MeshStandardMaterial({ color: 0xcbe5f0, roughness: 0.25 }));
+  addBox(house, 4.75, 5.65, 0.01, 0.82, 0.55, 1.10, M.woodDoor);
+  addBox(house, 4.75, 5.65, 0.82, 0.86, 0.55, 1.10, M.whiteGloss);
+  addBox(house, 5.82, 6.46, 0.01, 0.88, 1.32, 1.94, M.whiteGloss);
+
+  // H. West Exterior EcoCute Tank + Heat Pump
+  addBox(house, -0.68, -0.05, -FOUND_H + 0.04, -FOUND_H + 0.12, 2.55, 4.45, M.concrete);
+  addBox(house, -0.58, -0.10, -FOUND_H + 0.12, -FOUND_H + 1.95, 2.65, 3.35, M.whiteGloss);
+  addBox(house, -0.45, -0.10, -FOUND_H + 0.12, -FOUND_H + 0.78, 3.55, 4.28, M.whiteGloss);
+  const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.04, 20), M.dark);
+  fan.rotation.z = Math.PI / 2; fan.position.set(-0.46, -FOUND_H + 0.48, 3.92); house.add(fan);
+
+  // === 9. Unified 4.5-Pitch Hip Roof + South-ONLY Solar Panels ===
+  const roofGroup = new THREE.Group();
+  house.add(roofGroup);
+
+  addBox(roofGroup, 0.05, 12.23, H_WALL - 0.02, H_WALL + 0.04, 0.05, 7.68, M.wallIn, false, true);
+  [[4.3, 4.5], [4.3, 5.3], [5.8, 4.5], [5.8, 5.3], [7.6, 5.2]].forEach(([lx, lz]) => {
+    const dl = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 16), new THREE.MeshBasicMaterial({ color: 0xfff8e7 }));
+    dl.position.set(lx, H_WALL - 0.025, lz);
+    roofGroup.add(dl);
+  });
+
+  const rx0 = -0.75, rx1 = W_TOT + 0.75;
+  const rz0 = -0.75, rz1 = D_TOT + 0.75;
+  const rMidZ = (rz0 + rz1) / 2;
+  const halfD = (rz1 - rz0) / 2;
+  const pitch = 0.45;
+  const ridgeH = H_WALL + halfD * pitch;
+  const ridgeX0 = rx0 + halfD;
+  const ridgeX1 = rx1 - halfD;
+
+  addBox(roofGroup, rx0, rx1, H_WALL - 0.02, H_WALL + 0.07, rz0, rz1, M.soffit, true, true);
+
+  const roofVerts = new Float32Array([
+    rx0, H_WALL + 0.07, rz1,   rx1, H_WALL + 0.07, rz1,   ridgeX1, ridgeH, rMidZ,
+    rx0, H_WALL + 0.07, rz1,   ridgeX1, ridgeH, rMidZ,    ridgeX0, ridgeH, rMidZ,
+    rx1, H_WALL + 0.07, rz0,   rx0, H_WALL + 0.07, rz0,   ridgeX0, ridgeH, rMidZ,
+    rx1, H_WALL + 0.07, rz0,   ridgeX0, ridgeH, rMidZ,    ridgeX1, ridgeH, rMidZ,
+    rx0, H_WALL + 0.07, rz0,   rx0, H_WALL + 0.07, rz1,   ridgeX0, ridgeH, rMidZ,
+    rx1, H_WALL + 0.07, rz1,   rx1, H_WALL + 0.07, rz0,   ridgeX1, ridgeH, rMidZ
+  ]);
+  const roofGeo = new THREE.BufferGeometry();
+  roofGeo.setAttribute('position', new THREE.BufferAttribute(roofVerts, 3));
+  roofGeo.computeVertexNormals();
+  const roofMesh = new THREE.Mesh(roofGeo, M.roof);
+  roofMesh.castShadow = true; roofMesh.receiveShadow = true;
+  roofGroup.add(roofMesh);
+
+  // Solar Panel Array strictly ONLY on South slope
+  const slopeAngle = Math.atan(pitch);
+  const solarGroup = new THREE.Group();
+  const sCenterX = (rx0 + rx1) / 2;
+  const sDistFromRidge = halfD * 0.48;
+  solarGroup.position.set(sCenterX, ridgeH - sDistFromRidge * pitch + 0.06, rMidZ + sDistFromRidge);
+  solarGroup.rotation.x = slopeAngle;
+  const sp1 = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.05, 2.05), M.solar);
+  sp1.position.set(0, 0, 0.35); sp1.castShadow = true; solarGroup.add(sp1);
+  const sp2 = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.05, 1.05), M.solar);
+  sp2.position.set(0, 0, -1.25); sp2.castShadow = true; solarGroup.add(sp2);
+  roofGroup.add(solarGroup);
+
+  // === 10. Room Labels ===
+  const labelsData = [
+    { text: '玄関', pos: [0.9, 1.4, 1.2] },
+    { text: 'WIC', pos: [1.3, 1.4, 3.6] },
+    { text: '洋室①', pos: [1.3, 1.4, 6.2] },
+    { text: 'トイレ', pos: [2.3, 1.4, 1.2] },
+    { text: '浴室', pos: [3.8, 1.4, 1.2] },
+    { text: '洗面脱衣室', pos: [5.6, 1.4, 1.2] },
+    { text: 'リビング・キャットウォーク', pos: [4.6, 1.4, 4.8] },
+    { text: '左寄せキッチン', pos: [7.6, 1.4, 5.5] },
+    { text: '納戸 3.5帖', pos: [7.5, 1.4, 1.0] },
+    { text: '猫スペース・扉なし棚', pos: [7.5, 1.2, 2.7] },
+    { text: '冷蔵庫', pos: [8.85, 1.9, 2.55] },
+    { text: '洋室②・PCスペース', pos: [11.0, 1.4, 2.3] },
+    { text: '洋室③・カーテン収納', pos: [11.0, 1.4, 5.8] }
+  ];
+  const labelsLayer = document.getElementById('labels-layer');
+  const labelEls = labelsData.map(item => {
+    const el = document.createElement('div');
+    el.className = 'room-label';
+    el.textContent = item.text;
+    el.style.display = 'none';
+    labelsLayer.appendChild(el);
+    return { el, vec: new THREE.Vector3(item.pos[0] - W_TOT/2, item.pos[1] + FOUND_H, item.pos[2] - D_TOT/2) };
+  });
+  let showLabels = false;
+
+  // === 11. Smooth Orbit / Pan / Zoom Controller ===
+  const ctrl = {
+    target: new THREE.Vector3(0, 1.5, 0),
+    desiredTarget: new THREE.Vector3(0, 1.5, 0),
+    sph: { r: 16.5, theta: -0.68, phi: 1.18 },
+    desiredSph: { r: 16.5, theta: -0.68, phi: 1.18 },
+    isDragging: false, isPinching: false, dragBtn: 0, lastX: 0, lastY: 0, lastPinch: 0
+  };
+
+  function updateCameraImmediate() {
+    const { r, theta, phi } = ctrl.sph;
+    camera.position.set(
+      ctrl.target.x + r * Math.sin(phi) * Math.sin(theta),
+      ctrl.target.y + r * Math.cos(phi),
+      ctrl.target.z + r * Math.sin(phi) * Math.cos(theta)
+    );
+    camera.lookAt(ctrl.target);
+  }
+
+  function setCameraGoal(pos, tgt) {
+    ctrl.desiredTarget.copy(tgt);
+    const offset = pos.clone().sub(tgt);
+    const r = Math.max(0.4, offset.length());
+    ctrl.desiredSph.r = r;
+    ctrl.desiredSph.phi = Math.acos(THREE.MathUtils.clamp(offset.y / r, -0.999, 0.999));
+    ctrl.desiredSph.theta = Math.atan2(offset.x, offset.z);
+  }
+
+  const dom = renderer.domElement;
+  dom.addEventListener('contextmenu', e => e.preventDefault());
+  dom.addEventListener('pointerdown', e => {
+    if (ctrl.isPinching) return;
+    ctrl.isDragging = true; ctrl.dragBtn = e.button;
+    ctrl.lastX = e.clientX; ctrl.lastY = e.clientY;
+  });
+  window.addEventListener('pointerup', () => { ctrl.isDragging = false; });
+  window.addEventListener('pointermove', e => {
+    if (!ctrl.isDragging || ctrl.isPinching) return;
+    const dx = e.clientX - ctrl.lastX, dy = e.clientY - ctrl.lastY;
+    ctrl.lastX = e.clientX; ctrl.lastY = e.clientY;
+    if (ctrl.dragBtn === 2 || e.shiftKey) {
+      const panScale = ctrl.desiredSph.r * 0.0014;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+      ctrl.desiredTarget.addScaledVector(right, -dx * panScale);
+      ctrl.desiredTarget.addScaledVector(up, dy * panScale);
+    } else {
+      ctrl.desiredSph.theta -= dx * 0.0065;
+      ctrl.desiredSph.phi = THREE.MathUtils.clamp(ctrl.desiredSph.phi - dy * 0.006, 0.06, Math.PI * 0.495);
+    }
+  });
+  dom.addEventListener('wheel', e => {
+    e.preventDefault();
+    ctrl.desiredSph.r = THREE.MathUtils.clamp(ctrl.desiredSph.r * (1 + e.deltaY * 0.001), 0.7, 36);
+  }, { passive: false });
+
+  dom.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      ctrl.isPinching = true;
+      ctrl.isDragging = false;
+      ctrl.lastPinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    }
+  }, { passive: true });
+  dom.addEventListener('touchmove', e => {
+    if (e.touches.length === 2) {
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      if (ctrl.lastPinch > 0) {
+        ctrl.desiredSph.r = THREE.MathUtils.clamp(ctrl.desiredSph.r * (ctrl.lastPinch / dist), 0.7, 36);
+      }
+      ctrl.lastPinch = dist;
+    }
+  }, { passive: true });
+  dom.addEventListener('touchend', e => {
+    if (e.touches.length < 2) ctrl.isPinching = false;
+  }, { passive: true });
+
+  // === 12. Viewpoint Presets ===
+  const toWorld = (x, y, z) => new THREE.Vector3(x - W_TOT/2, y + FOUND_H, z - D_TOT/2);
+
+  const views = {
+    exterior:  { roof: true,  pos: toWorld(-4.8, 4.6, 16.8),  tgt: toWorld(6.0, 1.5, 4.0) },
+    bird:      { roof: false, pos: toWorld(6.1, 12.2, 16.5),  tgt: toWorld(6.1, 0.8, 3.8) },
+    top2d:     { roof: false, pos: toWorld(6.14, 19.5, 4.2),  tgt: toWorld(6.14, 0.2, 3.85) },
+    kitchen:   { roof: true,  pos: toWorld(8.62, 1.52, 4.95), tgt: toWorld(2.80, 1.25, 4.65) },
+    catwalk:   { roof: true,  pos: toWorld(5.85, 1.45, 4.65), tgt: toWorld(2.80, 1.38, 4.45) },
+    pantry:    { roof: false, pos: toWorld(7.7, 5.4, 7.6),    tgt: toWorld(7.8, 0.8, 2.0) },
+    eastrooms: { roof: false, pos: toWorld(14.5, 6.2, 7.8),   tgt: toWorld(10.8, 0.9, 3.8) }
+  };
+
+  let roofVisible = true;
+  const btnRoof = document.getElementById('btn-roof');
+  function setRoof(v) {
+    roofVisible = v;
+    roofGroup.visible = v;
+    btnRoof.textContent = v ? '屋根 ON' : '屋根 OFF';
+    btnRoof.classList.toggle('active', v);
+  }
+
+  function applyView(name) {
+    const v = views[name];
+    if (!v) return;
+    setRoof(v.roof);
+    setCameraGoal(v.pos, v.tgt);
+    document.querySelectorAll('.cam-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  }
+
+  document.querySelectorAll('.cam-btn').forEach(b => b.addEventListener('click', () => applyView(b.dataset.view)));
+  btnRoof.addEventListener('click', () => setRoof(!roofVisible));
+
+  const btnLabels = document.getElementById('btn-labels');
+  btnLabels.addEventListener('click', () => {
+    showLabels = !showLabels;
+    btnLabels.textContent = showLabels ? '部屋名 ON' : '部屋名 OFF';
+    btnLabels.classList.toggle('active', showLabels);
+    labelEls.forEach(item => { item.el.style.display = showLabels ? 'block' : 'none'; });
+  });
+
+  // Sun Simulation
+  const sunSlider = document.getElementById('sun-slider');
+  const sunTime = document.getElementById('sun-time');
+  function updateSun(hour) {
+    const h = Math.floor(hour), m = Math.round((hour - h) * 60);
+    sunTime.textContent = `${h}:${m < 10 ? '0' : ''}${m}`;
+    const t = (hour - 6) / 12;
+    const az = Math.PI * (0.12 + 0.76 * t);
+    const el = Math.sin(t * Math.PI) * 1.05 + 0.18;
+    const dist = 22;
+    sunLight.position.set(-Math.cos(az) * dist, Math.sin(el) * dist, Math.sin(az) * dist);
+  }
+  sunSlider.addEventListener('input', e => updateSun(parseFloat(e.target.value)));
+  updateSun(13.5);
+
+  // === 13. Instagram Auto-Tour Recording Mode ===
+  let instaMode = false;
+  let instaTimer = 0;
+  const tourOrder = ['exterior', 'bird', 'kitchen', 'catwalk', 'pantry', 'eastrooms'];
+  let tourIdx = 0;
+
+  function setInstaMode(on) {
+    instaMode = on;
+    document.body.classList.toggle('insta-mode', on);
+    if (on) {
+      showLabels = false;
+      labelEls.forEach(item => item.el.style.display = 'none');
+      tourIdx = 0; instaTimer = 0;
+      applyView(tourOrder[0]);
+    }
+  }
+  document.getElementById('btn-insta').addEventListener('click', () => setInstaMode(true));
+  document.getElementById('exit-insta').addEventListener('click', () => setInstaMode(false));
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && instaMode) setInstaMode(false); });
+
+  applyView('exterior');
+  ctrl.target.copy(ctrl.desiredTarget);
+  ctrl.sph = { ...ctrl.desiredSph };
+  updateCameraImmediate();
+
+  // === 14. Animation Loop ===
+  let prevTime = performance.now();
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min((now - prevTime) / 1000, 0.1);
+    prevTime = now;
+
+    if (instaMode) {
+      instaTimer += dt;
+      ctrl.desiredSph.theta += dt * 0.14;
+      if (instaTimer > 4.6) {
+        instaTimer = 0;
+        tourIdx = (tourIdx + 1) % tourOrder.length;
+        applyView(tourOrder[tourIdx]);
+      }
+    }
+
+    const k = Math.min(1, dt * 6.5);
+    ctrl.target.lerp(ctrl.desiredTarget, k);
+    ctrl.sph.r += (ctrl.desiredSph.r - ctrl.sph.r) * k;
+    ctrl.sph.phi += (ctrl.desiredSph.phi - ctrl.sph.phi) * k;
+    let dTheta = ctrl.desiredSph.theta - ctrl.sph.theta;
+    while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+    while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+    ctrl.sph.theta += dTheta * k;
+    updateCameraImmediate();
+
+    if (showLabels) {
+      labelEls.forEach(item => {
+        const p = item.vec.clone().project(camera);
+        if (p.z < 1) {
+          item.el.style.left = `${(p.x * 0.5 + 0.5) * window.innerWidth}px`;
+          item.el.style.top = `${(-p.y * 0.5 + 0.5) * window.innerHeight}px`;
+          item.el.style.opacity = '1';
+        } else {
+          item.el.style.opacity = '0';
+        }
+      });
+    }
+
+    renderer.render(scene, camera);
+  }
+  animate(performance.now());
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+})();
+</script>
+</body>
+</html>
